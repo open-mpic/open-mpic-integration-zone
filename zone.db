@@ -1,6 +1,6 @@
 $TTL    1
 @       IN      SOA     ns1.integration-testing.open-mpic.org. admin.integration-testing.open-mpic.org. (
-                              5         ; Serial
+                              6         ; Serial
                          604800         ; Refresh
                           86400         ; Retry
                         2419200         ; Expire
@@ -88,5 +88,126 @@ ip-address-v6 IN AAAA 2001:4860:4860::8888
 
 _validation-persist.dns-persist IN TXT "example-ca.example.com" "; " "accounturi=https://example-ca.example.com/acct/123"
 
-; RFC 8657 CAA test records
-caa-extensions-acc-123 IN CAA 0 issue "example-ca.example.com; " "accounturi=https://example-ca.example.com/acct/123"
+; =====================================================================
+; RFC 8657 CAA test vectors (accounturi / validationmethods parameters)
+;
+; CA issuer domain used throughout: example-ca.example.com
+; Test accounts:
+;   acct 123 = https://example-ca.example.com/acct/123
+;   acct 456 = https://example-ca.example.com/acct/456
+; Validation method labels are ACME registry labels (RFC 8555):
+;   http-01, dns-01, tls-alpn-01
+; =====================================================================
+
+; --- accounturi (RFC 8657 section 3) ---
+
+; Basic account binding.
+; PASS with acct 123; FAIL for any other account URI.
+caa-extensions-acc-123 IN CAA 0 issue "example-ca.example.com; accounturi=https://example-ca.example.com/acct/123"
+
+; Bound to an account the integration tests do NOT hold.
+; FAIL for acct 123, acct 456, and every other test account.
+caa-extensions-acc-other IN CAA 0 issue "example-ca.example.com; accounturi=https://example-ca.example.com/acct/999"
+
+; Empty accounturi value: not a valid URI, so the property is
+; unsatisfiable. FAIL for every account.
+caa-extensions-acc-empty IN CAA 0 issue "example-ca.example.com; accounturi="
+
+; Account URI matching is an exact string comparison; no URI
+; normalization. Record holds acct/123/ (trailing slash).
+; FAIL for acct 123 (and everything else).
+caa-extensions-acc-trailing-slash IN CAA 0 issue "example-ca.example.com; accounturi=https://example-ca.example.com/acct/123/"
+
+; No whitespace after ";" (the RFC 8659 ABNF allows zero WSP).
+; Semantically identical to caa-extensions-acc-123.
+; PASS with acct 123; FAIL for any other account.
+caa-extensions-acc-tight IN CAA 0 issue "example-ca.example.com;accounturi=https://example-ca.example.com/acct/123"
+
+; Two separate CAA records, each binding a different account. Each
+; property is evaluated independently; any satisfied property
+; authorizes issuance (RFC 8659 section 4.2).
+; PASS with acct 123 OR acct 456; FAIL for any other account.
+caa-extensions-acc-multi-record IN CAA 0 issue "example-ca.example.com; accounturi=https://example-ca.example.com/acct/123"
+caa-extensions-acc-multi-record IN CAA 0 issue "example-ca.example.com; accounturi=https://example-ca.example.com/acct/456"
+
+; Account-bound record alongside an unparameterized record for the same
+; CA. A property without an accounturi parameter matches any account.
+; PASS for ANY example-ca.example.com account (incl. acct 123 and 456).
+caa-extensions-acc-plus-open IN CAA 0 issue "example-ca.example.com; accounturi=https://example-ca.example.com/acct/123"
+caa-extensions-acc-plus-open IN CAA 0 issue "example-ca.example.com"
+
+; RFC VIOLATION: two accounturi parameters in ONE property value.
+; A property with multiple accounturi parameters is unsatisfiable
+; (RFC 8657 section 3), even though one of them matches.
+; FAIL for every account, including acct 123 and acct 456.
+caa-extensions-acc-duplicate-param IN CAA 0 issue "example-ca.example.com; accounturi=https://example-ca.example.com/acct/123; accounturi=https://example-ca.example.com/acct/456"
+
+; Unsatisfiable duplicate-parameter record next to a well-formed one.
+; The unsatisfiable property is simply never satisfied; the well-formed
+; property can still authorize issuance.
+; PASS with acct 123 only; FAIL for every other account (incl. 456, 999).
+caa-extensions-acc-duplicate-param-fallback IN CAA 0 issue "example-ca.example.com; accounturi=https://example-ca.example.com/acct/456; accounturi=https://example-ca.example.com/acct/999"
+caa-extensions-acc-duplicate-param-fallback IN CAA 0 issue "example-ca.example.com; accounturi=https://example-ca.example.com/acct/123"
+
+; RFC VIOLATION (grammar): parameter with no "=value" does not match the
+; RFC 8659 section 4.2 issue-value ABNF; the property is malformed and
+; unsatisfiable. FAIL for every account.
+caa-extensions-acc-malformed IN CAA 0 issue "example-ca.example.com; accounturi"
+
+; Critical flag (128) on an account-bound property. The issue tag is
+; understood by CAA-compliant CAs, so the flag does not change the
+; outcome. PASS with acct 123; FAIL for any other account.
+caa-extensions-acc-critical IN CAA 128 issue "example-ca.example.com; accounturi=https://example-ca.example.com/acct/123"
+
+; CNAME to an account-bound CAA record (CAA lookup follows CNAMEs).
+; PASS with acct 123; FAIL for any other account.
+caa-extensions-acc-cname IN CNAME caa-extensions-acc-cname-target.integration-testing.open-mpic.org.
+caa-extensions-acc-cname-target IN CAA 0 issue "example-ca.example.com; accounturi=https://example-ca.example.com/acct/123"
+
+; --- validationmethods (RFC 8657 section 4) ---
+
+; Method binding.
+; PASS when validating with dns-01; FAIL with http-01 or tls-alpn-01.
+caa-extensions-vm-dns-01 IN CAA 0 issue "example-ca.example.com; validationmethods=dns-01"
+
+; Multiple labels in one validationmethods value (comma-separated).
+; PASS with http-01 or dns-01; FAIL with tls-alpn-01.
+caa-extensions-vm-http-or-dns IN CAA 0 issue "example-ca.example.com; validationmethods=http-01,dns-01"
+
+; RFC VIOLATION: two validationmethods parameters in one property value
+; -> unsatisfiable (RFC 8657 section 4).
+; FAIL for every validation method, including dns-01 and http-01.
+caa-extensions-vm-duplicate-param IN CAA 0 issue "example-ca.example.com; validationmethods=dns-01; validationmethods=http-01"
+
+; --- combined accounturi + validationmethods ---
+
+; Account AND method bound in one property.
+; PASS only with acct 123 via dns-01; FAIL for any other
+; account/method combination (e.g. acct 123 via http-01,
+; acct 456 via dns-01).
+caa-extensions-acc-and-vm IN CAA 0 issue "example-ca.example.com; accounturi=https://example-ca.example.com/acct/123; validationmethods=dns-01"
+
+; Different account/method pairs on separate records.
+; PASS with acct 123 via dns-01; PASS with acct 456 via http-01;
+; FAIL for crossed combinations (acct 123 via http-01, acct 456 via
+; dns-01) and for all other accounts/methods.
+caa-extensions-acc-vm-split IN CAA 0 issue "example-ca.example.com; accounturi=https://example-ca.example.com/acct/123; validationmethods=dns-01"
+caa-extensions-acc-vm-split IN CAA 0 issue "example-ca.example.com; accounturi=https://example-ca.example.com/acct/456; validationmethods=http-01"
+
+; --- issuewild interaction ---
+
+; issuewild bound to an account, issue left open. issuewild takes
+; precedence for wildcard names (RFC 8659 section 4.3).
+; Non-wildcard names: PASS for any example-ca.example.com account.
+; Wildcard names (*.caa-extensions-acc-issuewild...): PASS only with
+; acct 123.
+caa-extensions-acc-issuewild IN CAA 0 issue "example-ca.example.com"
+caa-extensions-acc-issuewild IN CAA 0 issuewild "example-ca.example.com; accounturi=https://example-ca.example.com/acct/123"
+
+; --- unknown parameter (behavior is CA policy, not fixed by RFC) ---
+
+; Unrecognized parameter tag. RFC 8659/8657 leave unknown-parameter
+; handling to CA policy, and CAs are allowed to issue in the presence
+; of parameters they do not recognize. Open MPIC is flexible to CA
+; policy here. Expected: PASS.
+caa-extensions-unknown-param IN CAA 0 issue "example-ca.example.com; unknownparam=foo"
