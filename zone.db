@@ -85,3 +85,8 @@ ip-address-multi IN A 5.6.7.8
 ip-address-multi IN A 1.2.3.4
 ip-address-v6 IN AAAA 2001:4860:4860::8888
 
+
+_validation-persist.dns-persist IN TXT "example-ca.example.com" "; " "accounturi=https://example-ca.example.com/acct/123"
+
+; RFC 8657 CAA test records
+caa-extensions-acc-123 IN CAA 0 issue "example-ca.example.com; " "accounturi=https://example-ca.example.com/acct/123"
