@@ -85,3 +85,59 @@ ip-address-multi IN A 5.6.7.8
 ip-address-multi IN A 1.2.3.4
 ip-address-v6 IN AAAA 2001:4860:4860::8888
 
+; =====================================================================
+; Persistent DCV accounturi comparison vectors.
+;
+; TLS BR 3.2.2.4.22 requires the accounturi parameter to identify
+; the Applicant's account but doesn't define how the values are
+; compared. These vectors expect Simple String Comparison, the
+; safest choice for authorization: identical strings cannot identify
+; different accounts, so it produces no false positives, and any
+; mismatch fails closed. RFC 3986, Section 6.2.1:
+;
+;   "If two URIs, when considered as character strings, are
+;   identical, then it is safe to conclude that they are equivalent."
+;
+; Any further normalization is an optional implementation choice
+; (RFC 3986, Section 6.2.2: "Implementations may use logic based on
+; the definitions provided by this specification to reduce the
+; probability of false negatives."), so a more lax comparison rule
+; should only be a CA's knowing choice; the comparison rule could
+; later be made configurable for that purpose. For reference,
+; draft-ietf-acme-dns-persist-01, Section 4.1, mandates the same
+; comparison:
+;
+;   "accounturi: The value is a URI. CAs MUST compare accounturi
+;   values using Simple String Comparison per [RFC3986],
+;   Section 6.2.1, with no case-folding or other normalization."
+;
+; The vectors use https URIs deliberately: acct URIs are compared
+; under their own rules (RFC 7565, Section 4) and are out of scope
+; here.
+;
+; Every PASS below therefore requires the byte-identical string, and
+; every FAIL is a string a normalizing comparison (RFC 3986,
+; Sections 6.2.2.1 / 6.2.2.2) would wrongly accept.
+; =====================================================================
+
+; Mixed-case path. PASS only with the byte-identical
+; https://example-ca.example.com/acct/AbC123; FAIL with
+; https://example-ca.example.com/acct/abc123 (an implementation that
+; case-folds both sides matches two distinct accounts here).
+_validation-persist.dns-persist-mixed-case IN TXT "example-ca.example.com; accounturi=https://example-ca.example.com/acct/AbC123"
+
+; Uppercase scheme. RFC 3986 Section 6.2.2.1 case normalization would
+; equate this with the lowercase form; Simple String Comparison must
+; not.
+; FAIL with https://example-ca.example.com/acct/123.
+_validation-persist.dns-persist-scheme-case IN TXT "example-ca.example.com; accounturi=HTTPS://example-ca.example.com/acct/123"
+
+; Uppercase host. Same reasoning as the scheme vector.
+; FAIL with https://example-ca.example.com/acct/123.
+_validation-persist.dns-persist-host-case IN TXT "example-ca.example.com; accounturi=https://EXAMPLE-CA.example.com/acct/123"
+
+; Percent-encoded unreserved characters: %31%32%33 decodes to "123".
+; Section 6.2.2.2 percent-encoding normalization would equate the two;
+; Simple String Comparison must not.
+; FAIL with https://example-ca.example.com/acct/123.
+_validation-persist.dns-persist-percent-encoding IN TXT "example-ca.example.com; accounturi=https://example-ca.example.com/acct/%31%32%33"
