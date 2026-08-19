@@ -116,8 +116,8 @@ ip-address-v6 IN AAAA 2001:4860:4860::8888
 ; here.
 ;
 ; Every PASS below therefore requires the byte-identical string, and
-; every FAIL is a string a case-normalizing comparison (RFC 3986,
-; Section 6.2.2.1) would wrongly accept.
+; every FAIL is a string a normalizing comparison (RFC 3986,
+; Sections 6.2.2.1 / 6.2.2.2) would wrongly accept.
 ; =====================================================================
 
 ; Mixed-case path. PASS only with the byte-identical
@@ -135,3 +135,9 @@ _validation-persist.dns-persist-scheme-case IN TXT "example-ca.example.com; acco
 ; Uppercase host. Same reasoning as the scheme vector.
 ; FAIL with https://example-ca.example.com/acct/123.
 _validation-persist.dns-persist-host-case IN TXT "example-ca.example.com; accounturi=https://EXAMPLE-CA.example.com/acct/123"
+
+; Percent-encoded unreserved characters: %31%32%33 decodes to "123".
+; Section 6.2.2.2 percent-encoding normalization would equate the two;
+; Simple String Comparison must not.
+; FAIL with https://example-ca.example.com/acct/123.
+_validation-persist.dns-persist-percent-encoding IN TXT "example-ca.example.com; accounturi=https://example-ca.example.com/acct/%31%32%33"
